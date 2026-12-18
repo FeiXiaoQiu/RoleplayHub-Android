@@ -64,7 +64,7 @@ object GlassUi {
     }
 
     /** 进度框：不可取消，正文用 updateProgress 更新。 */
-    fun progress(context: Context, title: String, text: String = ''): Dialog {
+    fun progress(context: Context, title: String, text: String = ""): Dialog {
         val dialog = Dialog(context, R.style.GlassDialog)
         dialog.setContentView(R.layout.dialog_glass)
         dialog.findViewById<TextView>(R.id.glass_title).text = title
