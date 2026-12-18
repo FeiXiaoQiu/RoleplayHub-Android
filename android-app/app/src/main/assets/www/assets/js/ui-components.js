@@ -868,7 +868,8 @@
                     return;
                 }
                 this.draftSlotModels[this.activeSlot] = this.draftSlotModels[this.activeSlot] === modelId ? '' : modelId;
-                this.$emit('select-slots', [...this.draftSlotModels]);
+                // 附带当前槽位下标，父组件据此写回对应槽位
+                this.$emit('select-slots', [...this.draftSlotModels], this.activeSlot);
             }
         },
         template: `

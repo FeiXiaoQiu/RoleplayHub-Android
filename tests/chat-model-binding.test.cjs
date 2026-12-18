@@ -84,10 +84,29 @@ test('app integration forwards snapshots and updates only the selected slot', ()
     const end = source.indexOf('const selectModel =', start);
     const settings = fixture(); migrateChatModelBindings(settings);
     const context = { settings, window, currentModelMode: { value: 'quality' }, syncCurrentApiKeyToProvider() {} };
-    vm.runInNewContext(`${source.slice(start, end)}; selectQuickModels(['other', 'new', 'other'], 1);`, context);
+    // 组件回传三个槽位的完整状态，只有真正变化的位置才写回
+    vm.runInNewContext(`${source.slice(start, end)}; selectQuickModels(['same-model', 'new', 'fast']);`, context);
     assert.equal(settings.qualityModel, 'same-model');
     assert.equal(settings.balancedModel, 'new');
     assert.equal(settings.fastModel, 'fast');
+    assert.equal(settings.chatModelBindings.balanced.providerId, 'deepseek');
+});
+
+test('quick slot edits keep slots owned by other providers untouched', () => {
+    const source = fs.readFileSync(path.join(root, 'assets/js/app.js'), 'utf8');
+    const start = source.indexOf('const selectQuickModels =');
+    const end = source.indexOf('const selectModel =', start);
+    const settings = fixture(); migrateChatModelBindings(settings);
+    settings.apiProviderId = 'glm'; settings.apiUrl = providers[1].apiUrl; settings.apiKey = 'fake-glm';
+    bindChatModel(settings, 'balanced', 'glm-model');
+    // 当前供应商下只有槽位 2 可见，槽位 1、3 属于其它供应商
+    const context = { settings, window, currentModelMode: { value: 'quality' }, syncCurrentApiKeyToProvider() {} };
+    vm.runInNewContext(`${source.slice(start, end)}; selectQuickModels(['', 'glm-model', 'glm-fast']);`, context);
+    assert.equal(settings.qualityModel, 'same-model');
+    assert.equal(settings.chatModelBindings.quality.providerId, 'deepseek');
+    assert.equal(settings.balancedModel, 'glm-model');
+    assert.equal(settings.fastModel, 'glm-fast');
+    assert.equal(settings.chatModelBindings.fast.providerId, 'glm');
 });
 
 test('real editor switch and chat slot handlers keep bindings independent', async () => {

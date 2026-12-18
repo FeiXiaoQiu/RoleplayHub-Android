@@ -3519,12 +3519,21 @@ const app = createApp({
             showModelSelector.value = true;
         };
 
-        const selectQuickModels = (models, index) => {
-            const mode = ['quality', 'balanced', 'fast'][index];
-            if (!mode) return;
+        const selectQuickModels = (models) => {
+            const list = Array.isArray(models) ? models : [];
+            if (!list.length) return;
             syncCurrentApiKeyToProvider();
             if (!settings.chatModelBindings || typeof settings.chatModelBindings !== 'object') settings.chatModelBindings = {};
-            window.RPHubApiUtils.bindChatModel(settings, mode, models[index] || '');
+            const currentProviderId = settings.apiProviderId;
+            // 组件回传三个槽位的完整状态，只写回真正变化的位置，避免改绑其它供应商的槽位
+            ['quality', 'balanced', 'fast'].forEach((mode, position) => {
+                const value = String(list[position] || '');
+                const binding = settings.chatModelBindings[mode];
+                const belongsToCurrent = !binding || !binding.providerId || binding.providerId === currentProviderId;
+                const existing = belongsToCurrent ? String(settings[`${mode}Model`] || '') : '';
+                if (value === existing) return;
+                window.RPHubApiUtils.bindChatModel(settings, mode, value);
+            });
             settings.model = settings[`${currentModelMode.value}Model`] || '';
         };
 
