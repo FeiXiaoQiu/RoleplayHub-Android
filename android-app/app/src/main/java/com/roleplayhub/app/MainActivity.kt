@@ -59,6 +59,7 @@ class MainActivity : AppCompatActivity() {
     private var baselineNavigationBarColor = 0
     private var isFullscreen = false
     private var pendingSaveFile: PendingSaveFile? = null
+    private var checkingUpdate = false
     private var pendingBackupStripImages: Boolean? = null
     private val plainBackupReceiver = PlainBackupReceiver()
     private var pendingPlainBackupFiles: List<PlainBackupManager.PlainFile>? = null
@@ -237,6 +238,8 @@ class MainActivity : AppCompatActivity() {
                 promptAllFilesAccess(null)
             }
         }
+
+        maybeAutoCheckUpdate()
     }
 
     private fun createRoleplayClient(): WebViewClient {
@@ -392,10 +395,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun showMenu() {
         val popup = PopupMenu(this, menuBtn, Gravity.END)
-        popup.menu.add(0, 2, 1, R.string.menu_export)
-        popup.menu.add(0, 3, 2, "恢复数据备份")
-        popup.menu.add(0, 4, 3, "所有文件管理权限")
-        popup.menu.add(0, 5, 4, "电池优化白名单")
+        popup.menu.add(0, 2, 1, "导出备份（明文）")
+        popup.menu.add(0, 3, 2, "导入备份（明文）")
+        popup.menu.add(0, 6, 3, "检查更新")
+        popup.menu.add(0, 7, 4, "关于与版本")
+        popup.menu.add(0, 4, 5, "所有文件管理权限")
+        popup.menu.add(0, 5, 6, "电池优化白名单")
         popup.setOnMenuItemClickListener { item: MenuItem ->
             when (item.itemId) {
                 2 -> {
@@ -403,7 +408,7 @@ class MainActivity : AppCompatActivity() {
                     true
                 }
                 3 -> {
-                    restoreBackup.launch(arrayOf("application/zip", "application/octet-stream", "image/png", "application/json", "application/x-ndjson"))
+                    confirmImportBackup()
                     true
                 }
                 4 -> {
@@ -418,10 +423,176 @@ class MainActivity : AppCompatActivity() {
                     requestIgnoreBatteryOptimizations()
                     true
                 }
+                6 -> {
+                    checkForUpdates(manual = true)
+                    true
+                }
+                7 -> {
+                    showAboutDialog()
+                    true
+                }
                 else -> true
             }
         }
         popup.show()
+    }
+
+    /** 导入会覆盖本机数据，先让用户确认再挑文件。 */
+    private fun confirmImportBackup() {
+        AlertDialog.Builder(this)
+            .setTitle("导入备份（明文）")
+            .setMessage("导入会用备份里的内容覆盖当前数据，操作不能撤销。\n\n如果当前还有没备份的聊天记录，建议先导出一份。")
+            .setPositiveButton("选择备份文件") { _, _ ->
+                restoreBackup.launch(
+                    arrayOf(
+                        "application/zip",
+                        "application/octet-stream",
+                        "image/png",
+                        "application/json",
+                        "application/x-ndjson"
+                    )
+                )
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun appVersionName(): String = try {
+        @Suppress("DEPRECATION")
+        val info = packageManager.getPackageInfo(packageName, 0)
+        info.versionName ?: ""
+    } catch (error: Exception) {
+        ""
+    }
+
+    private fun appVersionCode(): Long = try {
+        @Suppress("DEPRECATION")
+        val info = packageManager.getPackageInfo(packageName, 0)
+        if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+    } catch (error: Exception) {
+        0L
+    }
+
+    private fun showAboutDialog() {
+        val version = appVersionName()
+        val message = "版本：$version（${appVersionCode()}）\n" +
+            "作者：${UpdateChecker.OWNER}\n" +
+            "仓库：${UpdateChecker.REPO_URL}\n\n" +
+            "基于 STA1N156/RP-Hub 的 Android 打包版，保留本地定制功能。"
+        AlertDialog.Builder(this)
+            .setTitle("关于 Roleplay Hub")
+            .setMessage(message)
+            .setPositiveButton("检查更新") { _, _ -> checkForUpdates(manual = true) }
+            .setNeutralButton("打开仓库") { _, _ -> openRepository() }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    private fun openRepository() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UpdateChecker.REPO_URL)))
+        } catch (error: Exception) {
+            Toast.makeText(this, "没有可用的浏览器", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** 启动后自动查一次，六小时内不重复；失败不打扰用户。 */
+    private fun maybeAutoCheckUpdate() {
+        val prefs = getSharedPreferences("rphub_update", Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        if (now - prefs.getLong("last_check", 0L) < 6 * 60 * 60 * 1000L) return
+        prefs.edit().putLong("last_check", now).apply()
+        webView.postDelayed({ checkForUpdates(manual = false) }, 2500)
+    }
+
+    private fun checkForUpdates(manual: Boolean) {
+        if (checkingUpdate) {
+            if (manual) Toast.makeText(this, "正在检查更新，请稍候", Toast.LENGTH_SHORT).show()
+            return
+        }
+        checkingUpdate = true
+        if (manual) Toast.makeText(this, "正在检查更新…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val release = UpdateChecker.latestRelease()
+            runOnUiThread {
+                checkingUpdate = false
+                val current = appVersionName()
+                if (release == null) {
+                    if (manual) {
+                        AlertDialog.Builder(this)
+                            .setTitle("检查更新失败")
+                            .setMessage("没连上更新服务器，GitHub 和镜像都试过了。\n\n请检查网络后重试。")
+                            .setPositiveButton("知道了", null)
+                            .show()
+                    }
+                    return@runOnUiThread
+                }
+                if (!UpdateChecker.isNewer(release.version, current)) {
+                    if (manual) {
+                        AlertDialog.Builder(this)
+                            .setTitle("已是最新版本")
+                            .setMessage("当前版本：$current\n最新版本：${release.version}")
+                            .setPositiveButton("知道了", null)
+                            .show()
+                    }
+                    return@runOnUiThread
+                }
+                showUpdateDialog(release)
+            }
+        }.start()
+    }
+
+    private fun showUpdateDialog(release: UpdateChecker.Release) {
+        val current = appVersionName()
+        val notes = release.notes.trim().ifEmpty { "该版本没有填写更新说明。" }
+        AlertDialog.Builder(this)
+            .setTitle("发现新版本 ${release.version}")
+            .setMessage("当前版本：$current\n最新版本：${release.version}\n\n$notes")
+            .setPositiveButton("立即更新") { _, _ -> startUpdateDownload(release) }
+            .setNegativeButton("稍后再说", null)
+            .show()
+    }
+
+    private fun startUpdateDownload(release: UpdateChecker.Release) {
+        if (!UpdateChecker.canInstall(this)) {
+            AlertDialog.Builder(this)
+                .setTitle("需要允许安装应用")
+                .setMessage("系统还没允许本应用安装更新。\n\n请在接下来的设置页里打开「允许来自此来源的应用」，再回来点一次「立即更新」。")
+                .setPositiveButton("去设置") { _, _ -> UpdateChecker.openInstallPermission(this) }
+                .setNegativeButton("取消", null)
+                .show()
+            return
+        }
+        val progress = AlertDialog.Builder(this)
+            .setTitle("正在下载 ${release.version}")
+            .setMessage("0%")
+            .setCancelable(false)
+            .create()
+        progress.show()
+        Thread {
+            try {
+                val apk = UpdateChecker.downloadApk(this, release) { percent ->
+                    runOnUiThread { if (progress.isShowing) progress.setMessage("$percent%") }
+                }
+                runOnUiThread {
+                    progress.dismiss()
+                    try {
+                        UpdateChecker.install(this, apk)
+                    } catch (error: Exception) {
+                        Toast.makeText(this, "启动安装失败：" + (error.message ?: "未知错误"), Toast.LENGTH_LONG).show()
+                    }
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    progress.dismiss()
+                    AlertDialog.Builder(this)
+                        .setTitle("下载失败")
+                        .setMessage(error.message ?: "未知错误")
+                        .setPositiveButton("知道了", null)
+                        .show()
+                }
+            }
+        }.start()
     }
 
     private fun startPlainBackupExport(stripImages: Boolean) {
