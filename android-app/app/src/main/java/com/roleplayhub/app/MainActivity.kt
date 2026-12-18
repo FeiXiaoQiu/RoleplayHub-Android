@@ -519,7 +519,7 @@ class MainActivity : AppCompatActivity() {
         checkingUpdate = true
         if (manual) Toast.makeText(this, "正在检查更新…", Toast.LENGTH_SHORT).show()
         Thread {
-            val release = UpdateChecker.latestRelease()
+            val release = UpdateChecker.latestRelease(this)
             runOnUiThread {
                 checkingUpdate = false
                 val current = appVersionName()
@@ -580,8 +580,10 @@ class MainActivity : AppCompatActivity() {
         val progress = GlassUi.progress(this, "正在下载 ${release.version}", "0%")
         Thread {
             try {
-                val apk = UpdateChecker.downloadApk(this, release) { percent ->
-                    runOnUiThread { if (progress.isShowing) GlassUi.updateProgress(progress, "$percent%") }
+                val apk = UpdateChecker.downloadApk(this, release) { percent, source ->
+                    runOnUiThread {
+                        if (progress.isShowing) GlassUi.updateProgress(progress, "$percent%\n正在从 $source 下载")
+                    }
                 }
                 runOnUiThread {
                     progress.dismiss()

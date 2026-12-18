@@ -23,12 +23,17 @@ object UpdateChecker {
 
     private const val API_URL = "https://api.github.com/repos/$OWNER/$REPO/releases/latest"
     private const val USER_AGENT = "RoleplayHub-Android"
+    private const val PREF_NAME = "rphub_update"
+    private const val KEY_SOURCE = "last_source"
+    private const val DIRECT = ""
 
-    // 直连不通时依次尝试的 GitHub 镜像前缀
+    // 镜像优先，官方直连只作最后兜底；每次随机排序避免总压在一个源上
     private val MIRRORS = listOf(
         "https://gh-proxy.com/",
+        "https://gh-proxy.org/",
+        "https://ghfast.top/",
         "https://ghproxy.net/",
-        "https://ghfast.top/"
+        "https://github.moeyy.xyz/"
     )
 
     data class Release(
@@ -38,10 +43,29 @@ object UpdateChecker {
         val apkName: String
     )
 
-    /** 读取最新 Release；直连失败后按顺序尝试镜像。 */
-    fun latestRelease(): Release? {
-        for (url in listOf(API_URL) + MIRRORS.map { it + API_URL }) {
-            val json = readJson(url) ?: continue
+    /** 上次成功的镜像排最前，其余随机，官方直连放最后。 */
+    private fun sourceOrder(context: Context): List<String> {
+        val remembered = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_SOURCE, "") ?: ""
+        val mirrors = MIRRORS.shuffled()
+        val ordered = if (remembered.isNotEmpty() && MIRRORS.contains(remembered)) {
+            listOf(remembered) + mirrors.filter { it != remembered }
+        } else {
+            mirrors
+        }
+        return ordered + DIRECT
+    }
+
+    private fun rememberSource(context: Context, prefix: String) {
+        if (prefix.isEmpty()) return
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit().putString(KEY_SOURCE, prefix).apply()
+    }
+
+    /** 读取最新 Release；按镜像顺序尝试，全部失败才走官方直连。 */
+    fun latestRelease(context: Context): Release? {
+        for (prefix in sourceOrder(context)) {
+            val json = readJson(prefix + API_URL) ?: continue
             val tag = json.optString("tag_name").trim()
             if (tag.isEmpty()) continue
             val assets = json.optJSONArray("assets") ?: continue
@@ -51,6 +75,7 @@ object UpdateChecker {
                 if (!name.endsWith(".apk", ignoreCase = true)) continue
                 val downloadUrl = asset.optString("browser_download_url")
                 if (downloadUrl.isEmpty()) continue
+                rememberSource(context, prefix)
                 return Release(
                     version = tag.removePrefix("v"),
                     notes = json.optString("body"),
@@ -62,14 +87,32 @@ object UpdateChecker {
         return null
     }
 
-    /** 下载 APK 到缓存目录，逐段回报进度。 */
-    fun downloadApk(context: Context, release: Release, onProgress: (Int) -> Unit): File {
+    /** 下载 APK 到缓存目录，逐段回报进度和当前使用的源。 */
+    fun downloadApk(context: Context, release: Release, onProgress: (Int, String) -> Unit): File {
         val dir = File(context.cacheDir, "update").apply { mkdirs() }
         val target = File(dir, release.apkName.ifEmpty { "update.apk" })
+        val order = sourceOrder(context)
+        val mirrors = order.filter { it.isNotEmpty() }
+        // 前两个镜像限时试速度，直连随后兜底，剩下的镜像最后不限速重试
+        val quick = mirrors.take(2) + listOf(DIRECT)
+        val rest = mirrors.drop(2)
         var lastError: Exception? = null
-        for (url in listOf(release.apkUrl) + MIRRORS.map { it + release.apkUrl }) {
+        for (prefix in quick) {
+            val isDirect = prefix == DIRECT
             try {
-                download(url, target, onProgress)
+                download(prefix + release.apkUrl, target, { percent -> onProgress(percent, label(prefix)) },
+                    slowLimitMs = if (isDirect) 0 else 2000)
+                rememberSource(context, prefix)
+                return target
+            } catch (error: Exception) {
+                lastError = error
+                target.delete()
+            }
+        }
+        for (prefix in rest) {
+            try {
+                download(prefix + release.apkUrl, target, { percent -> onProgress(percent, label(prefix)) })
+                rememberSource(context, prefix)
                 return target
             } catch (error: Exception) {
                 lastError = error
@@ -77,6 +120,12 @@ object UpdateChecker {
             }
         }
         throw lastError ?: Exception("下载地址不可用")
+    }
+
+    /** 用来在进度里展示当前下载源。 */
+    private fun label(prefix: String): String {
+        if (prefix.isEmpty()) return "GitHub 官方"
+        return prefix.removePrefix("https://").removePrefix("http://").trimEnd('/')
     }
 
     /** 安装已下载的 APK，调用方需在主线程。 */
@@ -123,9 +172,9 @@ object UpdateChecker {
         return numbers + (rc ?: Int.MAX_VALUE)
     }
 
-    private fun download(url: String, target: File, onProgress: (Int) -> Unit) {
+    private fun download(url: String, target: File, onProgress: (Int) -> Unit, slowLimitMs: Long = 0) {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 20000
+            connectTimeout = 5000
             readTimeout = 60000
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", USER_AGENT)
@@ -136,6 +185,7 @@ object UpdateChecker {
             if (status !in 200..299) throw Exception("HTTP $status")
             val total = connection.contentLengthLong
             var written = 0L
+            val startedAt = System.currentTimeMillis()
             connection.inputStream.use { input ->
                 FileOutputStream(target).use { output ->
                     val buffer = ByteArray(64 * 1024)
@@ -145,6 +195,13 @@ object UpdateChecker {
                         output.write(buffer, 0, read)
                         written += read
                         if (total > 0) onProgress(((written * 100) / total).toInt().coerceIn(0, 100))
+                        // 前两秒还不到 150KB 就判定为慢源，换成下一个
+                        if (slowLimitMs > 0 && total != written
+                            && System.currentTimeMillis() - startedAt >= slowLimitMs
+                            && written < 150 * 1024
+                        ) {
+                            throw Exception("该源速度过慢")
+                        }
                     }
                 }
             }
@@ -156,8 +213,8 @@ object UpdateChecker {
 
     private fun readJson(url: String): JSONObject? = try {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 12000
-            readTimeout = 15000
+            connectTimeout = 8000
+            readTimeout = 12000
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("User-Agent", USER_AGENT)
         }
