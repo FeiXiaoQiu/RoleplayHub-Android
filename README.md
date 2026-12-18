@@ -20,7 +20,7 @@
 
 ## Android 更新记录
 
-最新版本：**2.0.0-rc-29（versionCode 228）**
+最新版本：**2.0.0-rc-28（versionCode 227）**
 
 - 悬浮按钮与所有原生弹窗换成玻璃质感：玻璃菜单、毛玻璃对话框，Android 12 及以上带背景模糊。
 - 更早的版本记录见 [CHANGELOG.md](./CHANGELOG.md)。
