@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
@@ -13,11 +14,11 @@ import android.os.Environment
 import android.os.PowerManager
 import android.util.Base64
 import android.view.Gravity
-import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.Window
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -27,13 +28,11 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.PopupMenu
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
@@ -167,13 +166,18 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl(WebAssetLoader.START_URL)
 
         val btn = ImageView(this)
-        btn.setImageResource(R.drawable.ic_menu_more)
-        btn.setBackgroundResource(R.drawable.fab_menu_bg)
-        btn.contentDescription = "更多"
+        btn.setImageResource(R.drawable.ic_menu_lines)
+        btn.setBackgroundResource(R.drawable.fab_glass_bg)
+        btn.contentDescription = "更多功能"
         btn.scaleType = ImageView.ScaleType.CENTER
-        btn.elevation = 6f * resources.displayMetrics.density
-        val lp = FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END or Gravity.BOTTOM)
-        lp.setMargins(0, 0, dp(16), dp(120))
+        btn.elevation = 10f * resources.displayMetrics.density
+        btn.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setOval(0, 0, view.width, view.height)
+            }
+        }
+        val lp = FrameLayout.LayoutParams(dp(52), dp(52), Gravity.END or Gravity.BOTTOM)
+        lp.setMargins(0, 0, dp(18), dp(118))
         btn.layoutParams = lp
         menuBtn = btn
 
@@ -359,10 +363,12 @@ class MainActivity : AppCompatActivity() {
                     downRawX = event.rawX
                     downRawY = event.rawY
                     dragged = false
+                    btn.animate().scaleX(0.9f).scaleY(0.9f).setDuration(90).start()
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!dragged) showMenu()
+                    btn.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -394,67 +400,64 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showMenu() {
-        val popup = PopupMenu(this, menuBtn, Gravity.END)
-        popup.menu.add(0, 2, 1, "导出备份（明文）")
-        popup.menu.add(0, 3, 2, "导入备份（明文）")
-        popup.menu.add(0, 6, 3, "检查更新")
-        popup.menu.add(0, 7, 4, "关于与版本")
-        popup.menu.add(0, 4, 5, "所有文件管理权限")
-        popup.menu.add(0, 5, 6, "电池优化白名单")
-        popup.setOnMenuItemClickListener { item: MenuItem ->
-            when (item.itemId) {
-                2 -> {
+        GlassUi.menu(
+            this,
+            listOf(
+                GlassUi.Item("导出备份（明文）", "把全部数据导出到 Download 目录") {
                     startPlainBackupExport(stripImages = false)
-                    true
-                }
-                3 -> {
+                },
+                GlassUi.Item("导入备份（明文）", "从备份文件恢复，会覆盖当前数据") {
                     confirmImportBackup()
-                    true
-                }
-                4 -> {
+                },
+                GlassUi.Item("检查更新", "当前版本 ${appVersionName()}") {
+                    checkForUpdates(manual = true)
+                },
+                GlassUi.Item("关于与版本", "作者、仓库地址和版本号") {
+                    showAboutDialog()
+                },
+                GlassUi.Item(
+                    "所有文件管理权限",
+                    if (hasAllFilesAccess()) "已授权" else "导出备份需要这个权限"
+                ) {
                     if (hasAllFilesAccess()) {
                         openAllFilesAccessSettings()
                     } else {
                         promptAllFilesAccess(null)
                     }
-                    true
-                }
-                5 -> {
+                },
+                GlassUi.Item(
+                    "电池优化白名单",
+                    if (isIgnoringBatteryOptimizations()) "已加入白名单" else "避免后台被系统清理"
+                ) {
                     requestIgnoreBatteryOptimizations()
-                    true
                 }
-                6 -> {
-                    checkForUpdates(manual = true)
-                    true
-                }
-                7 -> {
-                    showAboutDialog()
-                    true
-                }
-                else -> true
-            }
-        }
-        popup.show()
+            )
+        )
     }
 
     /** 导入会覆盖本机数据，先让用户确认再挑文件。 */
     private fun confirmImportBackup() {
-        AlertDialog.Builder(this)
-            .setTitle("导入备份（明文）")
-            .setMessage("导入会用备份里的内容覆盖当前数据，操作不能撤销。\n\n如果当前还有没备份的聊天记录，建议先导出一份。")
-            .setPositiveButton("选择备份文件") { _, _ ->
-                restoreBackup.launch(
-                    arrayOf(
-                        "application/zip",
-                        "application/octet-stream",
-                        "image/png",
-                        "application/json",
-                        "application/x-ndjson"
-                    )
-                )
-            }
-            .setNegativeButton("取消", null)
-            .show()
+        GlassUi.message(
+            this,
+            "导入备份（明文）",
+            "导入会用备份里的内容覆盖当前数据，操作不能撤销。\n\n如果当前还有没备份的聊天记录，建议先导出一份。",
+            listOf(
+                GlassUi.Action("取消"),
+                GlassUi.Action("选择备份文件", primary = true) { pickBackupFile() }
+            )
+        )
+    }
+
+    private fun pickBackupFile() {
+        restoreBackup.launch(
+            arrayOf(
+                "application/zip",
+                "application/octet-stream",
+                "image/png",
+                "application/json",
+                "application/x-ndjson"
+            )
+        )
     }
 
     private fun appVersionName(): String = try {
@@ -479,13 +482,16 @@ class MainActivity : AppCompatActivity() {
             "作者：${UpdateChecker.OWNER}\n" +
             "仓库：${UpdateChecker.REPO_URL}\n\n" +
             "基于 STA1N156/RP-Hub 的 Android 打包版，保留本地定制功能。"
-        AlertDialog.Builder(this)
-            .setTitle("关于 Roleplay Hub")
-            .setMessage(message)
-            .setPositiveButton("检查更新") { _, _ -> checkForUpdates(manual = true) }
-            .setNeutralButton("打开仓库") { _, _ -> openRepository() }
-            .setNegativeButton("关闭", null)
-            .show()
+        GlassUi.message(
+            this,
+            "关于 Roleplay Hub",
+            message,
+            listOf(
+                GlassUi.Action("关闭"),
+                GlassUi.Action("打开仓库") { openRepository() },
+                GlassUi.Action("检查更新", primary = true) { checkForUpdates(manual = true) }
+            )
+        )
     }
 
     private fun openRepository() {
@@ -519,21 +525,23 @@ class MainActivity : AppCompatActivity() {
                 val current = appVersionName()
                 if (release == null) {
                     if (manual) {
-                        AlertDialog.Builder(this)
-                            .setTitle("检查更新失败")
-                            .setMessage("没连上更新服务器，GitHub 和镜像都试过了。\n\n请检查网络后重试。")
-                            .setPositiveButton("知道了", null)
-                            .show()
+                        GlassUi.message(
+                            this,
+                            "检查更新失败",
+                            "没连上更新服务器，GitHub 和镜像都试过了。\n\n请检查网络后重试。",
+                            listOf(GlassUi.Action("知道了", primary = true))
+                        )
                     }
                     return@runOnUiThread
                 }
                 if (!UpdateChecker.isNewer(release.version, current)) {
                     if (manual) {
-                        AlertDialog.Builder(this)
-                            .setTitle("已是最新版本")
-                            .setMessage("当前版本：$current\n最新版本：${release.version}")
-                            .setPositiveButton("知道了", null)
-                            .show()
+                        GlassUi.message(
+                            this,
+                            "已是最新版本",
+                            "当前版本：$current\n最新版本：${release.version}",
+                            listOf(GlassUi.Action("知道了", primary = true))
+                        )
                     }
                     return@runOnUiThread
                 }
@@ -545,34 +553,35 @@ class MainActivity : AppCompatActivity() {
     private fun showUpdateDialog(release: UpdateChecker.Release) {
         val current = appVersionName()
         val notes = release.notes.trim().ifEmpty { "该版本没有填写更新说明。" }
-        AlertDialog.Builder(this)
-            .setTitle("发现新版本 ${release.version}")
-            .setMessage("当前版本：$current\n最新版本：${release.version}\n\n$notes")
-            .setPositiveButton("立即更新") { _, _ -> startUpdateDownload(release) }
-            .setNegativeButton("稍后再说", null)
-            .show()
+        GlassUi.message(
+            this,
+            "发现新版本 ${release.version}",
+            "当前版本：$current\n最新版本：${release.version}\n\n$notes",
+            listOf(
+                GlassUi.Action("稍后再说"),
+                GlassUi.Action("立即更新", primary = true) { startUpdateDownload(release) }
+            )
+        )
     }
 
     private fun startUpdateDownload(release: UpdateChecker.Release) {
         if (!UpdateChecker.canInstall(this)) {
-            AlertDialog.Builder(this)
-                .setTitle("需要允许安装应用")
-                .setMessage("系统还没允许本应用安装更新。\n\n请在接下来的设置页里打开「允许来自此来源的应用」，再回来点一次「立即更新」。")
-                .setPositiveButton("去设置") { _, _ -> UpdateChecker.openInstallPermission(this) }
-                .setNegativeButton("取消", null)
-                .show()
+            GlassUi.message(
+                this,
+                "需要允许安装应用",
+                "系统还没允许本应用安装更新。\n\n请在接下来的设置页里打开「允许来自此来源的应用」，再回来点一次「立即更新」。",
+                listOf(
+                    GlassUi.Action("取消"),
+                    GlassUi.Action("去设置", primary = true) { UpdateChecker.openInstallPermission(this) }
+                )
+            )
             return
         }
-        val progress = AlertDialog.Builder(this)
-            .setTitle("正在下载 ${release.version}")
-            .setMessage("0%")
-            .setCancelable(false)
-            .create()
-        progress.show()
+        val progress = GlassUi.progress(this, "正在下载 ${release.version}", "0%")
         Thread {
             try {
                 val apk = UpdateChecker.downloadApk(this, release) { percent ->
-                    runOnUiThread { if (progress.isShowing) progress.setMessage("$percent%") }
+                    runOnUiThread { if (progress.isShowing) GlassUi.updateProgress(progress, "$percent%") }
                 }
                 runOnUiThread {
                     progress.dismiss()
@@ -585,11 +594,12 @@ class MainActivity : AppCompatActivity() {
             } catch (error: Exception) {
                 runOnUiThread {
                     progress.dismiss()
-                    AlertDialog.Builder(this)
-                        .setTitle("下载失败")
-                        .setMessage(error.message ?: "未知错误")
-                        .setPositiveButton("知道了", null)
-                        .show()
+                    GlassUi.message(
+                        this,
+                        "下载失败",
+                        error.message ?: "未知错误",
+                        listOf(GlassUi.Action("知道了", primary = true))
+                    )
                 }
             }
         }.start()

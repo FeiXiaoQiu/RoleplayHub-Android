@@ -20,8 +20,8 @@ android {
         applicationId = "com.roleplayhub.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 226
-        versionName = "2.0.0-rc-27"
+        versionCode = 227
+        versionName = "2.0.0-rc-28"
     }
 
     signingConfigs {
