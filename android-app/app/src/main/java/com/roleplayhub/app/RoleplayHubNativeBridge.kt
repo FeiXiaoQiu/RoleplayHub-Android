@@ -70,4 +70,14 @@ class RoleplayHubNativeBridge(private val activity: MainActivity) {
     fun releaseWakeLock() {
         activity.releaseWakeLock()
     }
+
+    @JavascriptInterface
+    fun httpRequest(requestId: String, url: String, method: String, headersJson: String, body: String?) {
+        HttpBridge.request(requestId, url, method, headersJson, body)
+    }
+
+    @JavascriptInterface
+    fun httpAbort(requestId: String) {
+        HttpBridge.abort(requestId)
+    }
 }

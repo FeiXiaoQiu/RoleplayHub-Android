@@ -152,6 +152,7 @@ class MainActivity : AppCompatActivity() {
         webView.webViewClient = createRoleplayClient()
         webView.webChromeClient = createChromeClient()
         webView.addJavascriptInterface(RoleplayHubNativeBridge(this), "RoleplayHubNative")
+        HttpBridge.attach(webView)
         webView.setDownloadListener { url, _, contentDisposition, mimeType, _ ->
             runOnUiThread {
                 if (hasAllFilesAccess()) {
@@ -700,6 +701,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        HttpBridge.detach()
         webView.destroy()
         super.onDestroy()
     }

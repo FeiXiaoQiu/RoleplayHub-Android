@@ -77,6 +77,163 @@
         }
     };
 
+    // Android 原生 HTTP 通道：网页 fetch 受浏览器跨域规则限制，不支持 CORS 的中转站会直接失败。
+    // 检测到原生桥时交给系统网络栈发送，浏览器环境继续用 fetch。
+    const nativeHttpBridge = () => {
+        // 原生回调只会回到顶层页面，iframe 内发起将收不到响应，因此只在顶层启用。
+        try {
+            if (window.top !== window) return null;
+        } catch (_) {
+            return null;
+        }
+        const bridge = window.RoleplayHubNative;
+        return bridge && typeof bridge.httpRequest === 'function'
+            && typeof ReadableStream !== 'undefined' && typeof TextEncoder !== 'undefined' ? bridge : null;
+    };
+    const nativeRequests = new Map();
+    // 仅在实际走原生通道时创建，避免缺少 TextEncoder 的环境在加载阶段就报错。
+    let nativeEncoder = null;
+    const encodeNativeText = text => (nativeEncoder ||= new TextEncoder()).encode(text);
+    let nativeRequestSeq = 0;
+
+    const readStreamText = async stream => {
+        const reader = stream.getReader();
+        const decoder = new TextDecoder();
+        let text = '';
+        try {
+            while (true) {
+                const chunk = await reader.read();
+                if (chunk.done) break;
+                text += decoder.decode(chunk.value, { stream: true });
+            }
+            text += decoder.decode();
+            return text;
+        } finally {
+            try { reader.releaseLock(); } catch (_) { }
+        }
+    };
+
+    const nativeFetch = (url, init = {}) => {
+        const bridge = nativeHttpBridge();
+        const requestId = `rphub-http-${++nativeRequestSeq}`;
+        const state = {
+            status: 0,
+            headers: {},
+            controller: null,
+            queued: [],
+            closed: false,
+            failure: null,
+            // 请求未拿到响应头就失败时直接 reject，避免调用方一直等待。
+            resolve: null,
+            reject: null,
+            responded: false
+        };
+        const stream = new ReadableStream({
+            start(controller) {
+                state.controller = controller;
+                state.queued.forEach(item => controller.enqueue(item));
+                state.queued = [];
+                if (state.failure) {
+                    try { controller.error(state.failure); } catch (_) { }
+                } else if (state.closed) {
+                    try { controller.close(); } catch (_) { }
+                }
+            },
+            cancel() {
+                bridge.httpAbort(requestId);
+                nativeRequests.delete(requestId);
+            }
+        });
+        const response = {
+            ok: state.status >= 200 && state.status < 300,
+            status: state.status,
+            headers: { get: name => state.headers[String(name || '').toLowerCase()] ?? null },
+            body: stream,
+            text: () => readStreamText(stream),
+            json: async () => JSON.parse(await readStreamText(stream))
+        };
+        const emit = (kind, detail) => {
+            try {
+                if (kind === 'head') {
+                    state.status = detail.status;
+                    state.headers = detail.headers || {};
+                    response.ok = state.status >= 200 && state.status < 300;
+                    response.status = state.status;
+                    if (!state.responded) {
+                        state.responded = true;
+                        state.resolve(response);
+                    }
+                } else if (kind === 'chunk') {
+                    const bytes = encodeNativeText(detail);
+                    if (state.controller) state.controller.enqueue(bytes);
+                    else state.queued.push(bytes);
+                } else if (kind === 'end') {
+                    state.closed = true;
+                    nativeRequests.delete(requestId);
+                    if (state.controller) {
+                        try { state.controller.close(); } catch (_) { }
+                    }
+                } else if (kind === 'abort' || kind === 'error') {
+                    const error = kind === 'abort'
+                        ? new DOMException('请求已取消', 'AbortError')
+                        : new Error(detail || '网络请求失败');
+                    if (!state.responded) {
+                        state.responded = true;
+                        nativeRequests.delete(requestId);
+                        state.reject(error);
+                        return;
+                    }
+                    state.failure = error;
+                    nativeRequests.delete(requestId);
+                    if (state.controller) {
+                        try { state.controller.error(error); } catch (_) { }
+                    }
+                }
+            } catch (_) { }
+        };
+        nativeRequests.set(requestId, emit);
+        const promise = new Promise((resolve, reject) => {
+            state.resolve = resolve;
+            state.reject = reject;
+        });
+        init.signal?.addEventListener('abort', () => {
+            bridge.httpAbort(requestId);
+            emit('abort');
+        }, { once: true });
+        if (init.signal?.aborted) {
+            emit('abort');
+            return promise;
+        }
+        bridge.httpRequest(
+            requestId,
+            url,
+            init.method || 'GET',
+            JSON.stringify(init.headers || {}),
+            init.body === undefined ? '' : String(init.body)
+        );
+        return promise;
+    };
+
+    window.__rphubNativeHttp = {
+        head(requestId, status, headers) {
+            nativeRequests.get(requestId)?.('head', { status, headers: headers || {} });
+        },
+        chunk(requestId, text) {
+            nativeRequests.get(requestId)?.('chunk', text);
+        },
+        end(requestId) {
+            nativeRequests.get(requestId)?.('end');
+        },
+        abort(requestId) {
+            nativeRequests.get(requestId)?.('abort');
+        },
+        error(requestId, message) {
+            nativeRequests.get(requestId)?.('error', message);
+        }
+    };
+
+    const sendRequest = (url, init) => (nativeHttpBridge() ? nativeFetch(url, init) : fetch(url, init));
+
     // 超时按“多久没有响应”计算，持续输出的长回复不会因总时长被中断。
     const withApiResponse = async (options, read) => {
         const controller = new AbortController();
@@ -91,7 +248,7 @@
         else options.signal?.addEventListener('abort', abort, { once: true });
         touch();
         try {
-            const response = await fetch(options.url, {
+            const response = await sendRequest(options.url, {
                 method: options.body === undefined ? 'GET' : 'POST',
                 headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${options.apiKey}` },
                 ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
@@ -111,6 +268,9 @@
                 const timeout = new Error('API 响应超时，请稍后重试');
                 timeout.name = 'TimeoutError';
                 throw timeout;
+            }
+            if (error instanceof TypeError && /failed to fetch|networkerror|load failed/i.test(error.message)) {
+                throw new Error('无法连接该接口：网络不通，或站点不允许网页调用（跨域被拦）');
             }
             throw error;
         } finally {
@@ -448,5 +608,5 @@
         migrateChatModelBindings,
         resolveChatModel
     });
-    window.RPHubApiClient = Object.freeze({ requestChatCompletion, requestJson });
+    window.RPHubApiClient = Object.freeze({ requestChatCompletion, requestJson, requestRaw: sendRequest });
 })();

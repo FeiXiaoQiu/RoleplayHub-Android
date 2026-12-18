@@ -2,7 +2,7 @@ const { createApp, ref, reactive, computed, onMounted, onBeforeUnmount, watch, n
 const { useTokenUsage } = window.RPHubComposables;
 const { createMessageRenderer } = window.RPHubMessageRenderer;
 const { AppNavigation } = window.RPHubLayoutComponents;
-const { requestChatCompletion, requestJson } = window.RPHubApiClient;
+const { requestChatCompletion, requestJson, requestRaw } = window.RPHubApiClient;
 const { buildApiEndpoint, buildUserInputToolMessages } = window.RPHubApiUtils;
 const {
     ActionConfirmModal,
@@ -265,6 +265,7 @@ const app = createApp({
         const navigationState = Object.freeze({ open: isNavigationOpen });
         const showDescriptionPanel = ref(false);
         const showModelSelector = ref(false);
+        const isFetchingModels = ref(false);
         const modelSelectionTarget = ref('model');
         const showChatModelSelector = ref(false);
         const showCharacterEditor = ref(false);
@@ -1969,7 +1970,7 @@ const app = createApp({
         let generatedImageObserver = null;
 
         const fetchImageJobJson = async (url, options) => {
-            const response = await fetch(url, options);
+            const response = await (requestRaw || fetch)(url, options);
             const text = await response.text();
             let payload = {};
             try { payload = text ? JSON.parse(text) : {}; } catch { /* 交给下方统一报错 */ }
@@ -3462,6 +3463,7 @@ const app = createApp({
         };
 
         const fetchModels = async (isManual = false) => {
+            if (isFetchingModels.value) return;
             const providerId = settings.apiProviderId;
             const apiUrl = settings.apiUrl;
             const apiKey = String(settings.apiKey || '').trim();
@@ -3469,6 +3471,7 @@ const app = createApp({
                 if (isManual) showToast('请先填写当前 API 预设的 Key', 'info');
                 return;
             }
+            isFetchingModels.value = true;
             try {
                 if (isManual) showToast('正在获取模型列表...', 'info');
                 const baseUrl = normalizeModelBaseUrl(apiUrl);
@@ -3500,6 +3503,8 @@ const app = createApp({
             } catch (error) {
                 console.error(error);
                 showToast('获取模型失败: ' + error.message + '（可直接手动输入模型名）', 'error');
+            } finally {
+                isFetchingModels.value = false;
             }
         };
 
@@ -5739,7 +5744,7 @@ const app = createApp({
         };
 
         const requestTavily = async (endpoint, apiKey, body, signal) => {
-            const response = await fetch(endpoint, {
+            const response = await (requestRaw || fetch)(endpoint, {
                 method: 'POST',
                 headers: {
                     'Authorization': `Bearer ${apiKey}`,
@@ -8601,7 +8606,7 @@ const app = createApp({
                 showToast(`成功导入 ${normalized.length} 个分片`, 'success');
             }, error => showToast(`导入失败: ${error.message || 'JSON 格式错误'}`, 'error')),
             toggleNavigation, closeNavigation, navigationState,
-            fetchModels, selectModel, selectQuickModels, sendMessage, autoResizeInput, handleChatInputFocus, handleChatInputBlur, handleChatInputKeydown, stopGeneration, clearChat, toggleChatFullscreen,
+            fetchModels, isFetchingModels, selectModel, selectQuickModels, sendMessage, autoResizeInput, handleChatInputFocus, handleChatInputBlur, handleChatInputKeydown, stopGeneration, clearChat, toggleChatFullscreen,
             handleConfirm, handleCancel, // Export handlers
             copyMessage, playMessageActionFeedback, canDeleteMessage, deleteMessage, regenerateMessage,
             editMessage, saveEditMessage, cancelEditMessage,
