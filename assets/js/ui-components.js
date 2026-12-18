@@ -840,6 +840,13 @@
         computed: {
             selectedModel() {
                 return this.target === 'quickModels' ? this.draftSlotModels[this.activeSlot] : this.currentModel;
+            },
+            manualModelOption() {
+                if (this.target === 'memoryEmbeddingModel') return '';
+                const query = String(this.searchQuery || '').trim();
+                if (!query) return '';
+                const exists = this.models.some(model => String(model.id).toLowerCase() === query.toLowerCase());
+                return exists ? '' : query;
             }
         },
         watch: {
@@ -918,7 +925,13 @@
                             </div>
                         </div>
                         <div class="model-selector-list min-h-0 flex-1 overflow-y-auto overscroll-contain bg-gray-50/40 p-3 custom-scrollbar sm:p-4">
-                            <div v-if="models.length === 0" class="flex min-h-full flex-col items-center justify-center gap-3 py-8 text-sm text-gray-500">
+                            <button v-if="manualModelOption" type="button" @click="chooseModel(manualModelOption)"
+                                :aria-label="'直接使用模型 ' + manualModelOption" :title="manualModelOption"
+                                class="mb-2 flex min-h-[56px] w-full min-w-0 items-center justify-between gap-3 rounded-xl border border-dashed border-primary-300 bg-white px-3.5 py-2.5 text-left transition-colors hover:border-primary-400 hover:bg-primary-50/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 focus-visible:outline-offset-2">
+                                <span class="min-w-0 flex-1 text-sm font-semibold leading-5 text-primary-700 [overflow-wrap:anywhere]">直接使用 “{{ manualModelOption }}”</span>
+                                <span class="shrink-0 text-[11px] font-medium text-primary-500">手动输入</span>
+                            </button>
+                            <div v-if="models.length === 0 && !manualModelOption" class="flex min-h-full flex-col items-center justify-center gap-3 py-8 text-sm text-gray-500">
                                 <svg class="h-9 w-9 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="m21 21-5-5m2-6a7 7 0 11-14 0 7 7 0 0114 0z"></path>
                                 </svg>

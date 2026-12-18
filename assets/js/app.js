@@ -3434,6 +3434,33 @@ const app = createApp({
         };
 
         // API & Models
+        // 兼容 /chat/completions、/models 这类误填的完整地址，以及 {data}/{models}/纯字符串等返回结构
+        const normalizeModelBaseUrl = (url) => String(url || '').trim()
+            .replace(/\/(chat\/)?completions\/?$/i, '')
+            .replace(/\/models\/?$/i, '')
+            .replace(/\/+$/, '');
+
+        const parseModelList = (payload) => {
+            const list = Array.isArray(payload) ? payload
+                : Array.isArray(payload?.data) ? payload.data
+                    : Array.isArray(payload?.models) ? payload.models
+                        : Array.isArray(payload?.result) ? payload.result
+                            : Array.isArray(payload?.list) ? payload.list
+                                : [];
+            const seen = new Set();
+            const models = [];
+            list.forEach(item => {
+                const id = typeof item === 'string'
+                    ? item
+                    : String(item?.id ?? item?.name ?? item?.model ?? '');
+                const trimmed = id.trim();
+                if (!trimmed || seen.has(trimmed)) return;
+                seen.add(trimmed);
+                models.push({ id: trimmed, object: 'model' });
+            });
+            return models;
+        };
+
         const fetchModels = async (isManual = false) => {
             const providerId = settings.apiProviderId;
             const apiUrl = settings.apiUrl;
@@ -3444,14 +3471,35 @@ const app = createApp({
             }
             try {
                 if (isManual) showToast('正在获取模型列表...', 'info');
-                const url = buildApiEndpoint(apiUrl, 'models');
-                const data = await requestJson({ url, apiKey });
-                if (settings.apiProviderId !== providerId || settings.apiUrl !== apiUrl || String(settings.apiKey || '').trim() !== apiKey) return;
-                availableModels.value = data.data || [];
-                if (isManual) showToast(`成功获取 ${availableModels.value.length} 个模型`, 'success');
+                const baseUrl = normalizeModelBaseUrl(apiUrl);
+                const candidates = [buildApiEndpoint(baseUrl, 'models')];
+                const plainRoot = `${baseUrl}/models`;
+                if (!candidates.includes(plainRoot)) candidates.push(plainRoot);
+
+                let models = [];
+                let lastError = null;
+                for (const url of candidates) {
+                    try {
+                        const data = await requestJson({ url, apiKey });
+                        if (settings.apiProviderId !== providerId || settings.apiUrl !== apiUrl || String(settings.apiKey || '').trim() !== apiKey) return;
+                        models = parseModelList(data);
+                        if (models.length) break;
+                    } catch (error) {
+                        lastError = error;
+                    }
+                }
+                if (!models.length && lastError && isManual) throw lastError;
+                availableModels.value = models;
+                if (isManual) {
+                    if (models.length) {
+                        showToast(`成功获取 ${models.length} 个模型`, 'success');
+                    } else {
+                        showToast('该接口没有返回模型列表，可直接输入模型名使用', 'warning');
+                    }
+                }
             } catch (error) {
                 console.error(error);
-                showToast('获取模型失败: ' + error.message, 'error');
+                showToast('获取模型失败: ' + error.message + '（可直接手动输入模型名）', 'error');
             }
         };
 
