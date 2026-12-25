@@ -17,7 +17,7 @@ test('character switch yields loading feedback and cancels stale work before sto
         requestAnimationFrame(callback) { frame = callback; }, setTimeout,
     };
     vm.createContext(scope);
-    vm.runInContext('let _characterSwitchEpoch = 0;\n' + source.slice(start, end) + '\nthis.select = selectCharacter;', scope);
+    vm.runInContext('let _characterSwitchEpoch = 0; let _initComplete = true;\n' + source.slice(start, end) + '\nthis.select = selectCharacter;', scope);
     const pending = scope.select(0);
     assert.equal(scope.switchingCharacterIndex.value, 0);
     assert.equal(typeof frame, 'function');

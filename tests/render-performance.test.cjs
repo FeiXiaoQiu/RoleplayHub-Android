@@ -6,8 +6,11 @@ const { test } = require('node:test');
 const root = require('node:path').resolve(__dirname, '..');
 const source = fs.readFileSync(`${root}/assets/js/app.js`, 'utf8');
 const context = vm.createContext({
-    window: {}, console, Vue: {},
-    TextDecoder, TextEncoder, setTimeout, clearTimeout, crypto: globalThis.crypto
+    window: {}, console, Vue: { computed: fn => ({ _fn: fn }) },
+    computed: fn => ({ _fn: fn }),
+    TextDecoder, TextEncoder, setTimeout, clearTimeout, URL,
+    document: { currentScript: { src: 'http://localhost/assets/js/core-utils.js' } },
+    crypto: globalThis.crypto
 });
 for (const file of ['built-in-content.js', 'core-utils.js', 'data-services.js']) {
     vm.runInContext(fs.readFileSync(`${root}/assets/js/${file}`, 'utf8'), context);
@@ -68,9 +71,13 @@ test('default and auto-save still persist chat, with identical stored payload', 
         console, settings: {}, MAX_CONTEXT_SIZE: 1000000, _initComplete: true,
         getMainDb: () => ({}), normalizeActiveToolAggressivenessSettings() {},
         saveCharactersNow: async () => {}, normalizeActiveTools: () => [],
-        setStoredValue: async (key, value) => writes.push([key, structuredClone(value)]),
-        saveChatHistoryNow: async () => writes.push(['chat', structuredClone(history)]),
+        setStoredValues: async values => {
+            for (const [key, value] of Object.entries(values)) writes.push([key, structuredClone(value)]);
+        },
+        saveChatHistoryNow: async () => { writes.push(['chat', structuredClone(history)]); return true; },
         saveMemorySettingsNow: async () => {}, saveClassicMemoriesNow: async () => {},
+        getCurrentStoryBranchScopeId: () => 'scope', showToast() {},
+        characters: { value: [] }, memorySettings: {},
         currentCharacterIndex: { value: 0 }, userProfiles: { value: [] }, activeProfileId: { value: '' }
     };
     for (const key of ['presets', 'regexScripts', 'globalRegexScripts', 'worldInfo', 'globalWorldInfo', 'globalUiTemplates']) scope[key] = { value: [] };
@@ -80,7 +87,13 @@ test('default and auto-save still persist chat, with identical stored payload', 
     const defaultWrites = structuredClone(writes);
     writes.length = 0;
     await scope.save({ saveMemories: false, saveCharacters: false });
-    assert.deepEqual(writes, defaultWrites);
+    // 自动保存跳过角色与记忆，其余键必须与默认保存一致
+    assert.deepEqual(
+        writes.filter(([key]) => key !== 'characters'),
+        defaultWrites.filter(([key]) => key !== 'characters')
+    );
+    assert.ok(defaultWrites.some(([key]) => key === 'characters'));
+    assert.ok(!writes.some(([key]) => key === 'characters'));
     assert.deepEqual(writes.find(([key]) => key === 'chat')[1], history);
     const api = fs.readFileSync(`${root}/assets/js/api-utils.js`, 'utf8');
     assert.match(api, /setInterval\(flush, 60\)/);
