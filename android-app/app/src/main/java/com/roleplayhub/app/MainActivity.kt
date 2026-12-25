@@ -403,10 +403,10 @@ class MainActivity : AppCompatActivity() {
         GlassUi.menu(
             this,
             listOf(
-                GlassUi.Item("导出备份（明文）", "把全部数据导出到 Download 目录") {
+                GlassUi.Item("导出本地备份", "全部数据写到 Download 目录，解压就能看") {
                     startPlainBackupExport(stripImages = false)
                 },
-                GlassUi.Item("导入备份（明文）", "从备份文件恢复，会覆盖当前数据") {
+                GlassUi.Item("导入本地备份", "从本机备份文件恢复，会覆盖当前数据") {
                     confirmImportBackup()
                 },
                 GlassUi.Item("检查更新", "当前版本 ${appVersionName()}") {
@@ -439,7 +439,7 @@ class MainActivity : AppCompatActivity() {
     private fun confirmImportBackup() {
         GlassUi.message(
             this,
-            "导入备份（明文）",
+            "导入本地备份",
             "导入会用备份里的内容覆盖当前数据，操作不能撤销。\n\n如果当前还有没备份的聊天记录，建议先导出一份。",
             listOf(
                 GlassUi.Action("取消"),
