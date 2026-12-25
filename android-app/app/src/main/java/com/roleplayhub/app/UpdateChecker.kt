@@ -40,7 +40,8 @@ object UpdateChecker {
         val version: String,
         val notes: String,
         val apkUrl: String,
-        val apkName: String
+        val apkName: String,
+        val versionCode: Int
     )
 
     /** 上次成功的镜像排最前，其余随机，官方直连放最后。 */
@@ -76,11 +77,15 @@ object UpdateChecker {
                 val downloadUrl = asset.optString("browser_download_url")
                 if (downloadUrl.isEmpty()) continue
                 rememberSource(context, prefix)
+                val body = json.optString("body")
                 return Release(
                     version = tag.removePrefix("v"),
-                    notes = json.optString("body"),
+                    notes = body,
                     apkUrl = downloadUrl,
-                    apkName = name
+                    apkName = name,
+                    // 发布说明里带有构建号（HTML 注释，页面不显示），用它判定是否有更新
+                    versionCode = Regex("""versionCode\s*[:：]\s*(\d+)""")
+                        .find(body)?.groupValues?.get(1)?.toIntOrNull() ?: 0
                 )
             }
         }
@@ -147,6 +152,15 @@ object UpdateChecker {
         val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { context.startActivity(intent) }
+    }
+
+    /**
+     * 判断要不要提示更新。优先比构建号，同名版本重发、补丁版都能识别；
+     * 旧发布没有构建号时退回版本名比较。
+     */
+    fun shouldUpdate(release: Release, currentVersion: String, currentCode: Int): Boolean {
+        if (release.versionCode > 0) return release.versionCode > currentCode
+        return isNewer(release.version, currentVersion)
     }
 
     /** 用版本号比较，rc 数字与正式版都能识别。 */

@@ -53,6 +53,9 @@ jobs:
         run: |
           VERSION="${TAG#v}"
           NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          CODE="$(grep -oE 'versionCode[[:space:]]*=[[:space:]]*[0-9]+' android-app/app/build.gradle.kts \
+            | head -1 | grep -oE '[0-9]+$')"
+          echo "构建号: ${CODE}"
 
           # 更新正文来自 CHANGELOG.md 里对应版本的段落；没有记录时退回提交标题。
           ENTRY="$(awk -v target="## $VERSION " '
@@ -80,6 +83,9 @@ jobs:
             echo "### 关于"
             echo
             echo "基于 [STA1N156/RP-Hub](https://github.com/STA1N156/RP-Hub) 的 Android 打包版，保留本地定制：原生图片保存、返回键逐级关闭、屏幕常亮、原生全屏、可读备份等。"
+            echo
+            # 供 App 内的检查更新读取构建号：同名版本重发、补丁版都能被识别
+            echo "<!-- versionCode: ${CODE} -->"
           } > "$NOTES_FILE"
 
           if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
