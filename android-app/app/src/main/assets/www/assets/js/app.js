@@ -593,6 +593,8 @@ const app = createApp({
             chatModelMode: 'quality',
             customApiUrl: '',
             customApiUrl2: '',
+            customApiUrl3: '',
+            customApiUrl4: '',
             model: DEFAULT_API_CONFIG.qualityModel,
             contextSize: MAX_CONTEXT_SIZE,
             temperature: 1.0,
@@ -652,9 +654,32 @@ const app = createApp({
             apiUrl: '',
             icon: ''
         };
-        const customApiProviderOptions = [customApiProviderOption, customApiProviderOption2];
+        const customApiProviderOption3 = {
+            id: 'custom3',
+            name: '自定义3',
+            apiUrl: '',
+            icon: ''
+        };
+        const customApiProviderOption4 = {
+            id: 'custom4',
+            name: '自定义4',
+            apiUrl: '',
+            icon: ''
+        };
+        const customApiProviderOptions = [
+            customApiProviderOption,
+            customApiProviderOption2,
+            customApiProviderOption3,
+            customApiProviderOption4
+        ];
         const isCustomApiProviderId = (id) => customApiProviderOptions.some(provider => provider.id === id);
-        const getCustomApiUrlKey = (id) => id === 'custom2' ? 'customApiUrl2' : 'customApiUrl';
+        const CUSTOM_API_URL_KEYS = {
+            custom: 'customApiUrl',
+            custom2: 'customApiUrl2',
+            custom3: 'customApiUrl3',
+            custom4: 'customApiUrl4'
+        };
+        const getCustomApiUrlKey = (id) => CUSTOM_API_URL_KEYS[id] || 'customApiUrl';
         const normalizeApiProviderUrl = (url) => String(url || '').replace(/\/+$/, '').toLowerCase();
         const getApiProviderById = (id) => apiProviderOptions.find(provider => provider.id === id);
         const getApiProviderByUrl = (url) => {
@@ -855,7 +880,9 @@ const app = createApp({
                         apiProviderKeys: JSON.parse(JSON.stringify(settings.apiProviderKeys)),
                         apiKey: settings.apiKey,
                         customApiUrl: settings.customApiUrl,
-                        customApiUrl2: settings.customApiUrl2
+                        customApiUrl2: settings.customApiUrl2,
+                        customApiUrl3: settings.customApiUrl3,
+                        customApiUrl4: settings.customApiUrl4
                     },
                     providers
                 }, '*');

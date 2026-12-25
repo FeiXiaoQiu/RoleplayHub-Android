@@ -231,7 +231,12 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                     } else if (result != "\"handled\"" && result != "\"pending\"") {
-                        Toast.makeText(this@MainActivity, "页面尚未就绪，请稍后再试", Toast.LENGTH_SHORT).show()
+                        // 当前页面没有返回处理（例如残留的外部页面）时，优先按浏览历史后退
+                        if (webView.canGoBack()) {
+                            webView.goBack()
+                        } else {
+                            Toast.makeText(this@MainActivity, "页面尚未就绪，请稍后再试", Toast.LENGTH_SHORT).show()
+                        }
                     }
                 }
             }
@@ -251,6 +256,24 @@ class MainActivity : AppCompatActivity() {
         return object : WebViewClientCompat() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 return loader.shouldInterceptRequest(request.url)
+            }
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val url = request.url.toString()
+                // 应用内页面继续在 WebView 里加载，外部站点交给系统浏览器
+                if (url.startsWith("https://${WebAssetLoader.DOMAIN}/")
+                    || url.startsWith("about:")
+                    || url.startsWith("blob:")
+                    || url.startsWith("data:")
+                ) {
+                    return false
+                }
+                return try {
+                    startActivity(Intent(Intent.ACTION_VIEW, request.url))
+                    true
+                } catch (error: Exception) {
+                    false
+                }
             }
         }
     }

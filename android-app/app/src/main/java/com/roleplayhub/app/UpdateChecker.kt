@@ -166,10 +166,15 @@ object UpdateChecker {
         val core = Regex("""(\d+)\.(\d+)\.(\d+)""").find(cleaned) ?: return null
         val numbers = core.groupValues.drop(1).mapNotNull { it.toIntOrNull() }
         if (numbers.size != 3) return null
+        // 阶段从小到大：rc < 正式版 < fix 补丁版
         val rc = Regex("""rc[.\-]?(\d+)""", RegexOption.IGNORE_CASE)
             .find(cleaned)?.groupValues?.get(1)?.toIntOrNull()
-        // 没有 rc 的是正式版，排在所有 rc 之后
-        return numbers + (rc ?: Int.MAX_VALUE)
+        if (rc != null) return numbers + listOf(0, rc)
+        val fix = Regex("""-fix[.\-]?(\d*)""", RegexOption.IGNORE_CASE).find(cleaned)
+        if (fix != null) {
+            return numbers + listOf(2, fix.groupValues.getOrNull(1)?.toIntOrNull() ?: 0)
+        }
+        return numbers + listOf(1, 0)
     }
 
     private fun download(url: String, target: File, onProgress: (Int) -> Unit, slowLimitMs: Long = 0) {

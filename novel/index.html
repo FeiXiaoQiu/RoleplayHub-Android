@@ -2178,12 +2178,7 @@
                             syncData = { settings: await readRPHubSettings() };
                         }
                         const rphubSettings = syncData.settings;
-                        if (rphubSettings.apiProviderId === 'custom2') {
-                            rphubSettings.apiProviderId = 'custom';
-                            rphubSettings.customApiUrl = rphubSettings.customApiUrl2 || rphubSettings.apiUrl || '';
-                            rphubSettings.apiProviderKeys = { ...rphubSettings.apiProviderKeys,
-                                custom: rphubSettings.apiKey || rphubSettings.apiProviderKeys?.custom2 || '' };
-                        }
+                        const isCustomProviderId = id => /^custom\d*$/.test(String(id || ''));
                         const providerKeys = rphubSettings.apiProviderKeys && typeof rphubSettings.apiProviderKeys === 'object'
                             ? rphubSettings.apiProviderKeys
                             : {};
@@ -2197,7 +2192,7 @@
                         const providers = providerDefinitions.map(provider => ({
                             ...provider,
                             apiKey: getProviderKey(provider.id)
-                        })).filter(provider => provider.id !== 'custom'
+                        })).filter(provider => !isCustomProviderId(provider.id)
                             || provider.apiUrl || provider.apiKey || rphubSettings.apiProviderId === provider.id);
 
                         apiProviders.value = providers;

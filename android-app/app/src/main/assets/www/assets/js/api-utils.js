@@ -3,9 +3,16 @@
     const { extractApiErrorMessage, formatApiErrorMessage, getApiUsagePayload } = window.RPHubUtils;
     const { extractNativeReasoning, isNativeReasoningPart } = window.RPHubCardUtils;
     const buildApiEndpoint = (baseUrl, path) => {
-        const root = String(baseUrl || '').replace(/\/+$/, '');
-        const apiRoot = /\/v\d+(\.\d+)?$/i.test(root) ? root : `${root}/v1`;
-        return `${apiRoot}/${String(path || '').replace(/^\/+/, '')}`;
+        const cleanPath = String(path || '').replace(/^\/+/, '');
+        // 允许直接粘贴完整接口地址：先剥掉末尾的 chat/completions、models 等路径
+        const root = String(baseUrl || '').trim()
+            .replace(/\/+$/, '')
+            .replace(/\/(chat\/)?completions$/i, '')
+            .replace(/\/models$/i, '')
+            .replace(/\/+$/, '');
+        if (!root) return '';
+        const apiRoot = /\/v\d+(\.\d+)?$|\/api$/i.test(root) ? root : `${root}/v1`;
+        return `${apiRoot}/${cleanPath}`;
     };
 
     const buildUserInputToolMessages = (text, callId) => [
