@@ -20,7 +20,7 @@
 
 ## Android 更新记录
 
-最新版本：**2.0.7-fix（versionCode 231）**
+最新版本：**2.0.8-fix（versionCode 232）**
 
 - 修好外部链接按返回回不来、「输入框回车换行」开关排版不统一；自定义接口扩到 4 个，接口地址兼容更宽松。
 - 更早的版本记录见 [CHANGELOG.md](./CHANGELOG.md)。
