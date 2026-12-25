@@ -158,8 +158,8 @@ object UpdateChecker {
      * 判断要不要提示更新。优先比构建号，同名版本重发、补丁版都能识别；
      * 旧发布没有构建号时退回版本名比较。
      */
-    fun shouldUpdate(release: Release, currentVersion: String, currentCode: Int): Boolean {
-        if (release.versionCode > 0) return release.versionCode > currentCode
+    fun shouldUpdate(release: Release, currentVersion: String, currentCode: Long): Boolean {
+        if (release.versionCode > 0) return release.versionCode.toLong() > currentCode
         return isNewer(release.version, currentVersion)
     }
 

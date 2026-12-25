@@ -557,7 +557,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     return@runOnUiThread
                 }
-                if (!UpdateChecker.shouldUpdate(release, current, BuildConfig.VERSION_CODE)) {
+                if (!UpdateChecker.shouldUpdate(release, current, appVersionCode())) {
                     if (manual) {
                         GlassUi.message(
                             this,
